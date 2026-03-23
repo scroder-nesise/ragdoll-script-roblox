@@ -1,0 +1,386 @@
+-- Ragdoll Script (R6 & R15) | LocalScript
+-- Works for R6 & R15! Enjoy using the script! 
+
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+
+local player = Players.LocalPlayer
+local character = player.Character or player.CharacterAdded:Wait()
+local humanoid = character:WaitForChild("Humanoid")
+
+local isRagdolled = false
+local ragdollMotors = {}
+
+-- ================================================
+--  RAGDOLL LOGIC
+-- ================================================
+
+local function getMotors(char)
+	local motors = {}
+	for _, v in ipairs(char:GetDescendants()) do
+		if v:IsA("Motor6D") then
+			table.insert(motors, v)
+		end
+	end
+	return motors
+end
+
+local function enableRagdoll(char)
+	local hum = char:FindFirstChildOfClass("Humanoid")
+	if not hum then return end
+
+	hum:ChangeState(Enum.HumanoidStateType.Physics)
+	hum.PlatformStand = true
+	ragdollMotors = {}
+
+	for _, motor in ipairs(getMotors(char)) do
+		if not motor.Part0 or not motor.Part1 then continue end
+
+		local att0 = Instance.new("Attachment")
+		local att1 = Instance.new("Attachment")
+		att0.CFrame = motor.C0
+		att1.CFrame = motor.C1
+		att0.Parent = motor.Part0
+		att1.Parent = motor.Part1
+
+		local ballSocket = Instance.new("BallSocketConstraint")
+		ballSocket.Attachment0 = att0
+		ballSocket.Attachment1 = att1
+		ballSocket.LimitsEnabled = true
+		ballSocket.TwistLimitsEnabled = true
+		ballSocket.UpperAngle = 45
+		ballSocket.TwistUpperAngle = 45
+		ballSocket.TwistLowerAngle = -45
+		ballSocket.Parent = motor.Part0
+
+		motor.Enabled = false
+
+		table.insert(ragdollMotors, {
+			motor = motor,
+			att0 = att0,
+			att1 = att1,
+			ballSocket = ballSocket,
+		})
+	end
+end
+
+local function disableRagdoll(char)
+	local hum = char:FindFirstChildOfClass("Humanoid")
+	if not hum then return end
+
+	for _, data in ipairs(ragdollMotors) do
+		pcall(function()
+			data.ballSocket:Destroy()
+			data.att0:Destroy()
+			data.att1:Destroy()
+			data.motor.Enabled = true
+		end)
+	end
+
+	ragdollMotors = {}
+	hum.PlatformStand = false
+	hum:ChangeState(Enum.HumanoidStateType.GettingUp)
+end
+
+local function toggleRagdoll()
+	character = player.Character
+	if not character then return end
+	humanoid = character:FindFirstChildOfClass("Humanoid")
+	if not humanoid then return end
+
+	isRagdolled = not isRagdolled
+	if isRagdolled then
+		enableRagdoll(character)
+	else
+		disableRagdoll(character)
+	end
+end
+
+player.CharacterAdded:Connect(function(newChar)
+	character = newChar
+	humanoid = newChar:WaitForChild("Humanoid")
+	isRagdolled = false
+	ragdollMotors = {}
+end)
+
+-- ================================================
+--  GUI SETUP
+-- ================================================
+
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "RagdollGUI"
+screenGui.ResetOnSpawn = false
+screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+screenGui.IgnoreGuiInset = true
+screenGui.Parent = player.PlayerGui
+
+local FULL_HEIGHT = 130
+local MINI_HEIGHT = 36
+
+-- Main Frame
+local mainFrame = Instance.new("Frame")
+mainFrame.Name = "MainFrame"
+mainFrame.Size = UDim2.new(0, 220, 0, FULL_HEIGHT)
+mainFrame.Position = UDim2.new(0.5, -110, 0.08, 0)
+mainFrame.BackgroundColor3 = Color3.fromRGB(18, 18, 24)
+mainFrame.BorderSizePixel = 0
+mainFrame.ClipsDescendants = true
+mainFrame.Active = true
+mainFrame.Parent = screenGui
+
+Instance.new("UICorner", mainFrame).CornerRadius = UDim.new(0, 10)
+
+local mainStroke = Instance.new("UIStroke", mainFrame)
+mainStroke.Color = Color3.fromRGB(90, 60, 200)
+mainStroke.Thickness = 1.5
+
+-- Title Bar (drag handle — no buttons here, they float above)
+local titleBar = Instance.new("Frame")
+titleBar.Name = "TitleBar"
+titleBar.Size = UDim2.new(1, 0, 0, MINI_HEIGHT)
+titleBar.Position = UDim2.new(0, 0, 0, 0)
+titleBar.BackgroundColor3 = Color3.fromRGB(28, 20, 50)
+titleBar.BorderSizePixel = 0
+titleBar.ZIndex = 2
+titleBar.Parent = mainFrame
+
+Instance.new("UICorner", titleBar).CornerRadius = UDim.new(0, 10)
+
+-- Patch bottom corners of titlebar
+local patch = Instance.new("Frame")
+patch.Size = UDim2.new(1, 0, 0, 10)
+patch.Position = UDim2.new(0, 0, 1, -10)
+patch.BackgroundColor3 = Color3.fromRGB(28, 20, 50)
+patch.BorderSizePixel = 0
+patch.ZIndex = 2
+patch.Parent = titleBar
+
+-- Title Label
+local titleLabel = Instance.new("TextLabel")
+titleLabel.Text = "⚡ Ragdoll"
+titleLabel.Size = UDim2.new(1, -90, 1, 0)
+titleLabel.Position = UDim2.new(0, 10, 0, 0)
+titleLabel.BackgroundTransparency = 1
+titleLabel.TextColor3 = Color3.fromRGB(200, 180, 255)
+titleLabel.Font = Enum.Font.GothamBold
+titleLabel.TextSize = 14
+titleLabel.TextXAlignment = Enum.TextXAlignment.Left
+titleLabel.ZIndex = 3
+titleLabel.Parent = titleBar
+
+-- Minimize Button (shifted left — right edge at -72 instead of -36)
+local minimizeBtn = Instance.new("TextButton")
+minimizeBtn.Text = "—"
+minimizeBtn.Size = UDim2.new(0, 28, 0, 22)
+minimizeBtn.Position = UDim2.new(1, -72, 0.5, -11)
+minimizeBtn.BackgroundColor3 = Color3.fromRGB(50, 40, 80)
+minimizeBtn.TextColor3 = Color3.fromRGB(200, 200, 255)
+minimizeBtn.Font = Enum.Font.GothamBold
+minimizeBtn.TextSize = 14
+minimizeBtn.BorderSizePixel = 0
+minimizeBtn.ZIndex = 5
+minimizeBtn.Parent = titleBar
+
+Instance.new("UICorner", minimizeBtn).CornerRadius = UDim.new(0, 5)
+
+-- Close Button (shifted left — right edge at -40 instead of -4)
+local closeBtn = Instance.new("TextButton")
+closeBtn.Text = "✕"
+closeBtn.Size = UDim2.new(0, 28, 0, 22)
+closeBtn.Position = UDim2.new(1, -40, 0.5, -11)
+closeBtn.BackgroundColor3 = Color3.fromRGB(170, 35, 35)
+closeBtn.TextColor3 = Color3.fromRGB(255, 210, 210)
+closeBtn.Font = Enum.Font.GothamBold
+closeBtn.TextSize = 12
+closeBtn.BorderSizePixel = 0
+closeBtn.ZIndex = 5
+closeBtn.Parent = titleBar
+
+Instance.new("UICorner", closeBtn).CornerRadius = UDim.new(0, 5)
+
+-- Content Frame
+local contentFrame = Instance.new("Frame")
+contentFrame.Name = "Content"
+contentFrame.Size = UDim2.new(1, 0, 0, FULL_HEIGHT - MINI_HEIGHT)
+contentFrame.Position = UDim2.new(0, 0, 0, MINI_HEIGHT)
+contentFrame.BackgroundTransparency = 1
+contentFrame.ZIndex = 2
+contentFrame.Parent = mainFrame
+
+-- Status Label
+local statusLabel = Instance.new("TextLabel")
+statusLabel.Text = "Status: ⚫ OFF"
+statusLabel.Size = UDim2.new(1, -20, 0, 20)
+statusLabel.Position = UDim2.new(0, 10, 0, 8)
+statusLabel.BackgroundTransparency = 1
+statusLabel.TextColor3 = Color3.fromRGB(140, 140, 170)
+statusLabel.Font = Enum.Font.Gotham
+statusLabel.TextSize = 12
+statusLabel.TextXAlignment = Enum.TextXAlignment.Left
+statusLabel.ZIndex = 3
+statusLabel.Parent = contentFrame
+
+-- Ragdoll Toggle Button
+local ragdollBtn = Instance.new("TextButton")
+ragdollBtn.Text = "RAGDOLL  [R]"
+ragdollBtn.Size = UDim2.new(1, -20, 0, 40)
+ragdollBtn.Position = UDim2.new(0, 10, 0, 34)
+ragdollBtn.BackgroundColor3 = Color3.fromRGB(80, 40, 180)
+ragdollBtn.TextColor3 = Color3.fromRGB(230, 210, 255)
+ragdollBtn.Font = Enum.Font.GothamBold
+ragdollBtn.TextSize = 14
+ragdollBtn.BorderSizePixel = 0
+ragdollBtn.ZIndex = 3
+ragdollBtn.Parent = contentFrame
+
+Instance.new("UICorner", ragdollBtn).CornerRadius = UDim.new(0, 8)
+local btnStroke = Instance.new("UIStroke", ragdollBtn)
+btnStroke.Color = Color3.fromRGB(130, 80, 255)
+btnStroke.Thickness = 1
+
+-- ================================================
+--  REOPEN BUTTON
+-- ================================================
+
+local reopenBtn = Instance.new("TextButton")
+reopenBtn.Text = "⚡ Ragdoll"
+reopenBtn.Size = UDim2.new(0, 110, 0, 32)
+reopenBtn.Position = UDim2.new(0.5, -55, 0.08, 0)
+reopenBtn.BackgroundColor3 = Color3.fromRGB(80, 40, 180)
+reopenBtn.TextColor3 = Color3.fromRGB(230, 210, 255)
+reopenBtn.Font = Enum.Font.GothamBold
+reopenBtn.TextSize = 13
+reopenBtn.BorderSizePixel = 0
+reopenBtn.Visible = false
+reopenBtn.Parent = screenGui
+
+Instance.new("UICorner", reopenBtn).CornerRadius = UDim.new(0, 8)
+local reopenStroke = Instance.new("UIStroke", reopenBtn)
+reopenStroke.Color = Color3.fromRGB(130, 80, 255)
+reopenStroke.Thickness = 1.5
+
+-- ================================================
+--  BUTTON LOGIC
+-- ================================================
+
+local function updateStatus()
+	if isRagdolled then
+		statusLabel.Text = "Status: 🟣 ON"
+		statusLabel.TextColor3 = Color3.fromRGB(160, 120, 255)
+		ragdollBtn.BackgroundColor3 = Color3.fromRGB(120, 50, 220)
+		ragdollBtn.Text = "UN-RAGDOLL  [R]"
+		btnStroke.Color = Color3.fromRGB(180, 120, 255)
+	else
+		statusLabel.Text = "Status: ⚫ OFF"
+		statusLabel.TextColor3 = Color3.fromRGB(140, 140, 170)
+		ragdollBtn.BackgroundColor3 = Color3.fromRGB(80, 40, 180)
+		ragdollBtn.Text = "RAGDOLL  [R]"
+		btnStroke.Color = Color3.fromRGB(130, 80, 255)
+	end
+end
+
+ragdollBtn.MouseButton1Click:Connect(function()
+	toggleRagdoll()
+	updateStatus()
+end)
+
+ragdollBtn.MouseEnter:Connect(function()
+	ragdollBtn.BackgroundColor3 = isRagdolled
+		and Color3.fromRGB(150, 65, 255)
+		or Color3.fromRGB(105, 55, 210)
+end)
+ragdollBtn.MouseLeave:Connect(function()
+	ragdollBtn.BackgroundColor3 = isRagdolled
+		and Color3.fromRGB(120, 50, 220)
+		or Color3.fromRGB(80, 40, 180)
+end)
+
+UserInputService.InputBegan:Connect(function(input, gameProcessed)
+	if gameProcessed then return end
+	if input.KeyCode == Enum.KeyCode.R then
+		toggleRagdoll()
+		updateStatus()
+	end
+end)
+
+-- ================================================
+--  MINIMIZE
+-- ================================================
+
+local isMinimized = false
+
+minimizeBtn.MouseButton1Click:Connect(function()
+	isMinimized = not isMinimized
+	local targetH = isMinimized and MINI_HEIGHT or FULL_HEIGHT
+	TweenService:Create(
+		mainFrame,
+		TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+		{ Size = UDim2.new(0, 220, 0, targetH) }
+	):Play()
+	minimizeBtn.Text = isMinimized and "▢" or "—"
+end)
+
+-- ================================================
+--  CLOSE / REOPEN
+-- ================================================
+
+closeBtn.MouseButton1Click:Connect(function()
+	-- Snap reopen btn to same position as main frame before hiding
+	reopenBtn.Position = UDim2.new(
+		mainFrame.Position.X.Scale,
+		mainFrame.Position.X.Offset,
+		mainFrame.Position.Y.Scale,
+		mainFrame.Position.Y.Offset
+	)
+	mainFrame.Visible = false
+	reopenBtn.Visible = true
+end)
+
+reopenBtn.MouseButton1Click:Connect(function()
+	mainFrame.Visible = true
+	reopenBtn.Visible = false
+end)
+
+-- ================================================
+--  DRAGGING  (fixed — input tracking via UserInputService)
+-- ================================================
+
+local dragging = false
+local dragStart = nil
+local frameStart = nil
+
+-- Begin drag only on titleBar background (not buttons)
+titleBar.InputBegan:Connect(function(input)
+	if input.UserInputType ~= Enum.UserInputType.MouseButton1
+		and input.UserInputType ~= Enum.UserInputType.Touch then
+		return
+	end
+	dragging = true
+	dragStart = input.Position
+	frameStart = mainFrame.Position
+end)
+
+-- End drag
+UserInputService.InputEnded:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1
+		or input.UserInputType == Enum.UserInputType.Touch then
+		dragging = false
+	end
+end)
+
+-- Move frame while dragging
+UserInputService.InputChanged:Connect(function(input)
+	if not dragging then return end
+	if input.UserInputType ~= Enum.UserInputType.MouseMovement
+		and input.UserInputType ~= Enum.UserInputType.Touch then
+		return
+	end
+	local delta = input.Position - dragStart
+	mainFrame.Position = UDim2.new(
+		frameStart.X.Scale,
+		frameStart.X.Offset + delta.X,
+		frameStart.Y.Scale,
+		frameStart.Y.Offset + delta.Y
+	)
+end)
